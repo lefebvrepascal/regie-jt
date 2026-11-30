@@ -222,6 +222,14 @@ body.is-live .btn.live{background:#7c3aed;border-color:#7c3aed;color:#fff;animat
 
 /* Mode caméra (iPad émetteur) */
 .cam-mode{position:fixed;inset:0;z-index:70;background:#000;color:#fff}
+.obs-mode{position:fixed;inset:0;z-index:90;background:#000;cursor:none}
+.obs-mode video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+.obs-mode .obs-msg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:80%;text-align:center;font:600 22px/1.4 var(--ui, system-ui);color:#cfd6e4;transition:opacity .6s}
+.obs-mode .obs-msg b{display:block;font:800 34px/1.1 var(--display, system-ui);letter-spacing:.06em;color:#fff;margin-bottom:10px}
+.obs-mode.playing .obs-msg{opacity:0}
+.obs-url{display:flex;gap:6px;align-items:center}
+.obs-url input{flex:1;min-width:0;font-size:12.5px}
+
 .cam-mode video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
 .cam-mode.on-air::after{content:"";position:absolute;inset:0;border:10px solid var(--rec);pointer-events:none;z-index:1}
 .cm-tally{position:absolute;top:calc(14px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);font:700 20px var(--display);letter-spacing:.14em;padding:6px 16px;border-radius:6px;background:#2a3140;color:#c6cfdb;z-index:2;white-space:nowrap}
@@ -378,6 +386,15 @@ body.is-live .btn.live{background:#7c3aed;border-color:#7c3aed;color:#fff;animat
         <p class="note" id="netNote">Les deux appareils doivent avoir accès à internet pour se trouver ; l'image passe ensuite directement par le réseau du collège.</p>
         <div class="row"><button class="btn sm" id="netTestBtn" type="button">Tester le réseau</button><span class="note">Vérifie que les iPad pourront se connecter sur ce Wi-Fi (wifipedago…).</span></div>
         <div class="diag-box" id="netDiag" hidden></div>
+        <h3>Sortie vers OBS Studio</h3>
+        <p class="note">Envoie l'image programme du JT (habillage compris) et son son vers OBS Studio, pour l'enregistrer, la diffuser ou la mélanger avec d'autres sources.</p>
+        <div class="obs-url"><input type="text" id="obsUrl" readonly aria-label="Adresse de la sortie OBS"><button class="btn sm primary" id="obsCopy" type="button">Copier</button></div>
+        <ol class="steps">
+          <li>Dans OBS : <b>Sources › + › Navigateur</b>, collez l'adresse ci-dessus.</li>
+          <li>Largeur <b>1280</b>, hauteur <b>720</b>, cochez <b>Contrôler l'audio via OBS</b>. Décochez « Arrêter la source quand elle n'est pas visible ».</li>
+          <li>Gardez cette régie ouverte et affichée : OBS reçoit l'image en direct et se reconnecte tout seul si la régie est rechargée.</li>
+        </ol>
+        <p class="note" id="obsState">Aucune sortie OBS connectée.</p>
 
         <h3>Caméra à l'antenne : <span id="profName" style="color:var(--fg);text-transform:none;letter-spacing:0">aucune</span></h3>
         <p class="note">Les réglages ci-dessous sont mémorisés pour chaque caméra.</p>
@@ -3910,14 +3927,15 @@ function watchIce(call, id, label){
   });
 }
 function startRegiePeer(){
-  $('#regieCode').textContent = REGIE_CODE; renderQR();
+  $('#regieCode').textContent = REGIE_CODE; renderQR(); obsUpdateUI();
   if (inCamMode || regiePeer) return;
   if (typeof Peer !== 'function') { setNet('Module réseau absent', 'off'); return; }
   setNet('Connexion…', 'warn');
   if (!NET.mode) { if (!NET.ready) netPrepare().then(() => startRegiePeer()); return; }
   const peer = regiePeer = new Peer(peerIdFor(REGIE_CODE), PEER_OPTS());
-  peer.on('open', () => setNet(NET.turn ? 'Prête · relais actif' : 'Prête à recevoir', 'on'));
+  peer.on('open', () => { startRegiePeer.tries = 0; setNet(NET.turn ? 'Prête · relais actif' : 'Prête à recevoir', 'on'); });
   peer.on('connection', conn => {
+    if (conn.metadata && conn.metadata.role === 'obs') { obsAttach(peer, conn); return; }
     conns[conn.peer] = conn;
     conn.on('open', () => { const s = sources.find(x => x.id === 'r:' + conn.peer); if (s) { s.conn = conn; sendTally(); sendPrompter(); } });
     conn.on('close', () => { delete conns[conn.peer]; const s = sources.find(x => x.id === 'r:' + conn.peer); if (s) { toast(`« ${s.label} » s'est déconnectée.`); removeSource(s.id); } });
@@ -3942,11 +3960,98 @@ function startRegiePeer(){
   peer.on('error', err => {
     if (regiePeer !== peer) return;
     const t = err && err.type;
-    if (t === 'unavailable-id') peer._jtTaken = true, setNet('Code déjà utilisé', 'off'), toast("Ce code est déjà utilisé par une régie ouverte ailleurs (autre onglet ou appareil). Fermez l'autre fenêtre, ou choisissez un autre code avec « Changer le code ».");
+    if (t === 'unavailable-id' && (peer._jtTry = (startRegiePeer.tries = (startRegiePeer.tries || 0) + 1)) <= 3) {
+      // souvent la régie elle-même, juste rechargée : le service la croit encore présente quelques secondes
+      peer._jtTaken = true; setNet('Reconnexion…', 'warn');
+      setTimeout(() => { if (regiePeer !== peer) return; regiePeer = null; try { peer.destroy(); } catch (e) {} startRegiePeer(); }, 8000);
+    }
+    else if (t === 'unavailable-id') peer._jtTaken = true, setNet('Code déjà utilisé', 'off'), toast("Ce code est déjà utilisé par une régie ouverte ailleurs (autre onglet ou appareil). Fermez l'autre fenêtre, ou choisissez un autre code avec « Changer le code ».");
     else if (t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed') setNet('Pas de connexion internet', 'off');
     else if (t === 'browser-incompatible') setNet('Navigateur incompatible', 'off');
   });
 }
+/* ---------- sortie OBS Studio (v1.4) ----------
+   OBS ouvre la page « #obs-CODE » dans une source Navigateur. Cette page se signale à la régie,
+   qui lui renvoie l'image programme (canvas #out) et le mélange son du JT. */
+const obsOuts = new Map();
+let obsStream = null;
+function obsProgramStream(){
+  if (obsStream && obsStream.getVideoTracks().some(t => t.readyState === 'live')) return obsStream;
+  ensureAudio();
+  const tracks = out.captureStream(30).getVideoTracks();
+  const at = recDest && recDest.stream.getAudioTracks()[0]; if (at) tracks.push(at);
+  return obsStream = new MediaStream(tracks);
+}
+function obsUpdateUI(){
+  const u = $('#obsUrl'); if (u) u.value = camPageURL('obs') || '';
+  const st = $('#obsState'); if (!st) return;
+  const n = obsOuts.size;
+  st.textContent = n ? `● ${n} sortie${n > 1 ? 's' : ''} OBS connectée${n > 1 ? 's' : ''} : OBS reçoit l'image programme.` : 'Aucune sortie OBS connectée.';
+  st.style.color = n ? '#7ee2a8' : '';
+}
+function obsAttach(peer, conn){
+  const drop = () => { const o = obsOuts.get(conn.peer); if (!o) return; obsOuts.delete(conn.peer); try { o.call && o.call.close(); } catch (e) {} obsUpdateUI(); };
+  conn.on('open', () => {
+    drop();
+    const call = peer.call(conn.peer, obsProgramStream(), {metadata:{role:'program'}});
+    obsOuts.set(conn.peer, {conn, call}); obsUpdateUI();
+    toast('Sortie OBS Studio connectée.');
+    // réseau local : on autorise un débit élevé pour une belle image dans OBS
+    const pc = call && call.peerConnection;
+    const boost = async () => { try { const vs = pc.getSenders().find(x => x.track && x.track.kind === 'video'); const prm = vs.getParameters();
+      prm.degradationPreference = 'maintain-resolution'; if (prm.encodings && prm.encodings[0]) { prm.encodings[0].maxBitrate = 6000000; prm.encodings[0].maxFramerate = 30; await vs.setParameters(prm); } } catch (e) {} };
+    if (pc) pc.addEventListener('connectionstatechange', () => { if (pc.connectionState === 'connected') boost(); else if (pc.connectionState === 'failed') drop(); });
+    if (call) { call.on('close', drop); call.on('error', drop); }
+  });
+  conn.on('close', drop); conn.on('error', drop);
+}
+$('#obsCopy').addEventListener('click', async () => {
+  const v = $('#obsUrl').value; if (!v) { toast("Adresse indisponible : ouvrez la régie depuis son adresse en ligne (https)."); return; }
+  try { await navigator.clipboard.writeText(v); toast('Adresse copiée : collez-la dans une source Navigateur d’OBS.'); }
+  catch (e) { $('#obsUrl').select(); toast('Sélectionnez l’adresse et copiez-la (Ctrl+C / Cmd+C).'); }
+});
+
+/* page de sortie ouverte dans OBS : plein écran, sans interface, reconnexion automatique */
+function enterObsMode(code){
+  inCamMode = true;
+  document.title = 'Sortie OBS — Régie JT';
+  const box = document.createElement('div'); box.className = 'obs-mode';
+  box.innerHTML = '<video autoplay playsinline></video><div class="obs-msg"><b>RÉGIE JT · SORTIE OBS</b><span></span></div>';
+  document.body.appendChild(box);
+  const video = box.querySelector('video'), msg = box.querySelector('.obs-msg span');
+  const say = t => { msg.textContent = t; };
+  if (!/^[A-Z0-9]{5}$/.test(code)) { say("Adresse incomplète : copiez l'adresse de sortie depuis l'onglet Caméra de la régie."); return; }
+  if (typeof Peer !== 'function') { say("Le module réseau ne s'est pas chargé."); return; }
+  let peer = null, timer = 0, gen = 0;
+  const retry = (t, ms = 3000) => { say(t); box.classList.remove('playing'); clearTimeout(timer); timer = setTimeout(connect, ms); };
+  function connect(){
+    const my = ++gen;
+    if (!NET.mode) { say('Préparation du réseau…'); netPrepare().then(connect); return; }
+    try { peer && peer.destroy(); } catch (e) {}
+    say(`Connexion à la régie ${code}…`);
+    peer = new Peer('jt-sc-obs-' + rid(10), PEER_OPTS());
+    peer.on('open', () => {
+      const conn = peer.connect(peerIdFor(code), {metadata:{role:'obs'}, reliable:true});
+      conn.on('open', () => { if (my === gen) say(`Connectée à la régie ${code}. En attente de l'image…`); });
+      conn.on('close', () => { if (my === gen) retry('La régie a été fermée. Nouvelle tentative…'); });
+    });
+    peer.on('call', call => {
+      call.answer();
+      call.on('stream', st => { if (my !== gen) return; video.srcObject = st; video.muted = false; video.play().catch(() => { video.muted = true; video.play().catch(() => {}); }); box.classList.add('playing'); });
+      call.on('close', () => { if (my === gen) retry("Image interrompue. Nouvelle tentative…"); });
+    });
+    peer.on('error', err => {
+      if (my !== gen) return;
+      const t = err && err.type;
+      retry(t === 'peer-unavailable' ? `Régie ${code} introuvable : ouvrez la régie. Nouvelle tentative dans 5 s…`
+        : t === 'network' || t === 'server-error' || t === 'socket-error' ? "Pas d'accès internet pour joindre la régie. Nouvelle tentative…"
+        : 'Erreur de connexion (' + (t || 'inconnue') + '). Nouvelle tentative…', 5000);
+    });
+    peer.on('disconnected', () => { if (my === gen) { try { peer.reconnect(); } catch (e) {} } });
+  }
+  connect();
+}
+
 /* changement du code d'accès des iPad (rôle régie) */
 function setRegieCode(code){
   code = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -3956,7 +4061,7 @@ function setRegieCode(code){
   REGIE_CODE = code;
   try { localStorage.setItem(STORE + '-code', code); } catch (e) {}
   if (wasOn) { stopRegiePeer(); startRegiePeer(); }
-  else { $('#regieCode').textContent = REGIE_CODE; renderQR(); }
+  else { $('#regieCode').textContent = REGIE_CODE; renderQR(); obsUpdateUI(); }
   toast(`Nouveau code de la régie : ${code}. Reconnectez les iPad avec le nouveau QR code.`);
   return '';
 }
@@ -3976,6 +4081,8 @@ function stopRegiePeer(){
   if (!regiePeer) return;
   const p = regiePeer; regiePeer = null; try { p.destroy(); } catch (e) {}
   sources.filter(s => s.kind === 'remote').forEach(s => removeSource(s.id));
+  for (const o of obsOuts.values()) { try { o.call && o.call.close(); o.conn.close(); } catch (e) {} }
+  obsOuts.clear(); if (typeof obsUpdateUI === 'function') obsUpdateUI();
   setNet('Hors ligne', '');
 }
 
@@ -4324,6 +4431,8 @@ function finishRec(){
 const fmtTime = s => String(Math.floor(s/60)).padStart(2,'0') + ':' + String(Math.floor(s%60)).padStart(2,'0');
 function toggleRec(){ rec ? stopRec() : startRec(); }
 document.addEventListener('visibilitychange', () => { if (document.hidden && (rec || LIVE.on)) toast("Gardez la régie affichée : l'image se fige quand la page est masquée."); });
+// en quittant la page, on libère tout de suite le code de la régie (rechargement sans « code déjà utilisé »)
+window.addEventListener('pagehide', () => { try { regiePeer && regiePeer.destroy(); } catch (e) {} try { cm.peer && cm.peer.destroy(); } catch (e) {} });
 window.addEventListener('beforeunload', e => { if (rec || LIVE.on) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ---------- diffusion en direct (via le relais local + ffmpeg) ---------- */
@@ -4807,8 +4916,10 @@ if (navigator.mediaDevices?.getUserMedia) listCams().catch(()=>{});
 syncProfName();
 {
   const m = location.hash.match(/^#(cam|presentateur)(?:-([A-Za-z0-9]{5}))?$/);
+  const mo = location.hash.match(/^#obs-([A-Za-z0-9]{5})$/i);
   let saved = null; try { saved = localStorage.getItem(ROLE_KEY); } catch (e) {}
-  if (m) { const r = m[1] === 'presentateur' ? 'presenter' : 'camera'; try { localStorage.setItem(ROLE_KEY, r); } catch (e) {} enterCamMode(m[2] ? m[2].toUpperCase() : '', r); }
+  if (mo) enterObsMode(mo[1].toUpperCase());
+  else if (m) { const r = m[1] === 'presentateur' ? 'presenter' : 'camera'; try { localStorage.setItem(ROLE_KEY, r); } catch (e) {} enterCamMode(m[2] ? m[2].toUpperCase() : '', r); }
   else if (location.hash === '#regie' || saved === 'regie') { try { localStorage.setItem(ROLE_KEY, 'regie'); } catch (e) {} startRegiePeer(); }
   else if (saved === 'presenter' || saved === 'camera') enterCamMode('', saved);
   else { renderQR(); showRolePick(); }

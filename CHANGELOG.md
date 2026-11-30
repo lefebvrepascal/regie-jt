@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 1.4.0 — novembre 2026
+- **Sortie vers OBS Studio** : onglet Caméra › *Sortie vers OBS Studio*, adresse à coller dans une source **Navigateur** d'OBS (1280 × 720, « Contrôler l'audio via OBS »). OBS reçoit l'image programme habillée et le son du JT, sans l'interface, et se reconnecte tout seul si la régie est rechargée.
+- La régie libère son code en quittant la page et réessaie seule si le code semble encore pris : plus de « code déjà utilisé » après un simple rechargement.
+
 ## 1.3.0 — novembre 2026
 - **Débit réseau fortement réduit** : seul l'iPad à l'antenne (ou prévenu) envoie une image de qualité. Les autres envoient une petite image (240p, 12 images/s, ≈ 0,15 Mb/s) suffisante pour les vignettes. Avec plusieurs élèves connectés, le flux total est divisé par 4 à 8.
 - Réglage **Débit des iPad** dans l'onglet Caméra : Économe (Wi-Fi chargé), Normal (conseillé), Haute qualité. Appliqué en direct à tous les iPad connectés.
