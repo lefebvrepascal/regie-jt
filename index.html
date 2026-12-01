@@ -159,6 +159,16 @@ body.is-rec .pf-rec{color:var(--rec)}
 .tile.pgm{border-color:var(--rec);box-shadow:0 0 0 1px var(--rec)}
 .tile.pgm .tag{background:var(--rec);color:#fff}
 .tile.cued{border-color:var(--warn);box-shadow:0 0 0 1px var(--warn)}
+.tile.done{border-color:#3fa7ff;box-shadow:0 0 0 2px #3fa7ff;animation:donePulse 1.2s ease-in-out infinite}
+.tile.done .tag{background:#3fa7ff;color:#04121f}
+@keyframes donePulse{50%{box-shadow:0 0 0 5px rgba(63,167,255,.35)}}
+.done-alert{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border-radius:8px;background:#0e2a44;border:2px solid #3fa7ff;color:#d8ecff;font-weight:600;animation:donePulse 1.2s ease-in-out infinite}
+.done-alert b{font:800 18px var(--display);letter-spacing:.06em;color:#fff}
+.done-alert .sp{flex:1}
+.cm-done{position:absolute;left:50%;bottom:calc(22px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:4;min-height:64px;padding:0 28px;border-radius:14px;border:3px solid #fff;background:#1b6fd8;color:#fff;font:800 22px var(--display);letter-spacing:.08em;box-shadow:0 6px 30px rgba(0,0,0,.6);cursor:pointer;white-space:nowrap}
+.cm-done.sent{background:#0f7a43;border-color:#b7f5cf}
+.cm-done small{display:block;font:600 13px var(--ui);letter-spacing:0;opacity:.9}
+
 .tile.cued .tag{background:var(--warn);color:#1a1200}
 .tile .cue{flex:none;font:700 11.5px var(--ui);padding:2px 7px;border-radius:4px;border:1px solid #6b4d12;background:#2a2010;color:#ffcf70;cursor:pointer}
 .tile .cue.on{background:var(--warn);border-color:var(--warn);color:#1a1200}
@@ -296,6 +306,11 @@ body.is-live .btn.live{background:#7c3aed;border-color:#7c3aed;color:#fff;animat
       <span class="pgm">PGM</span>
       <span class="on-air" id="onAir"></span>
       <span class="vid-time" id="vidTime" hidden></span>
+    </div>
+    <div class="done-alert" id="doneAlert" role="alert" hidden>
+      <b>■ REPORTAGE TERMINÉ</b><span id="doneTxt"></span><span class="sp"></span>
+      <button class="btn sm primary" id="doneBack" type="button">Rendre l'antenne au plateau</button>
+      <button class="btn sm ghost" id="doneOk" type="button">Vu</button>
     </div>
     <div class="monitor" id="monitor">
       <canvas id="out" width="1280" height="720" aria-label="Image programme du JT"></canvas>
@@ -588,6 +603,7 @@ body.is-live .btn.live{background:#7c3aed;border-color:#7c3aed;color:#fff;animat
   <div class="pf-stage cm-prompt" id="cmPrompt" hidden><div class="pf-marker"></div><div class="pf-text" id="cmPromptText"></div></div>
   <div class="cm-pfsize" id="cmPfSize" hidden><button class="btn" data-cs="-1" aria-label="Texte du prompteur plus petit">A−</button><output id="cmPfVal">100 %</output><button class="btn" data-cs="1" aria-label="Texte du prompteur plus grand">A+</button></div>
   <div class="cm-tally" id="cmTally">NON CONNECTÉE</div>
+  <button class="cm-done" id="cmDone" type="button" hidden>■ REPORTAGE TERMINÉ<small>Prévenir la régie</small></button>
   <div class="cm-count" id="cmCount" hidden><b id="cmCountN">10</b><span id="cmCountT">À l'antenne dans</span></div>
   <div class="cm-panel" id="cmPanel">
     <h2 id="cmTitle">iPad caméra</h2>
@@ -3597,13 +3613,14 @@ function removeSource(id){
   if (s.audio) { try { s.audio.src.disconnect(); s.audio.gain.disconnect(); } catch (e) {} s.audio = null; }
   s.video.srcObject = null; s.tile.remove(); sources.splice(i, 1);
   if (progId === id) { progId = null; video = null; lastDest = null; if (sources[0]) switchSource(sources[0].id, true); }
-  renderMultiview(); updateChips(); syncProfName();
+  renderMultiview(); renderDone(); updateChips(); syncProfName();
   if (!sources.length) camMessage("Aucune image : connectez l'iPad présentateur ou un iPad caméra (QR codes de l'onglet Caméra).", true);
 }
 function switchSource(id, force){
   const s = sources.find(x => x.id === id); if (!s) return;
   if (progId === id && !force) return;
   if (progId !== id) saveProfile();
+  for (const x of sources) if (x.done && x.id !== id) x.done = 0;
   progId = id; video = s.video; lastDest = null;
   if (s.cue) { s.cue = null; sendCue(s); }
   const p = S.profiles[s.pkey];
@@ -3615,7 +3632,7 @@ function switchSource(id, force){
     else if (s.role === 'camera') S.key.on = false;     // caméra : image plein cadre
     S.profiles[s.pkey] = snapProfile();
   }
-  setPicking(false); syncInputs(); updateSwatch(); applyAudio(); renderMultiview(); syncProfName(); sendTally(); save();
+  setPicking(false); syncInputs(); updateSwatch(); applyAudio(); renderMultiview(); renderDone(); syncProfName(); sendTally(); save();
 }
 function syncProfName(){ const s = progSource(); $('#profName').textContent = s ? s.label : 'aucune'; }
 function renderMultiview(){
@@ -3625,7 +3642,8 @@ function renderMultiview(){
     s.tile.classList.toggle('pgm', s.id === progId);
     s.tile.querySelector('kbd').textContent = i + 1;
     s.tile.querySelector('.nm').textContent = s.label;
-    s.tile.querySelector('.tag').textContent = s.id === progId ? 'ANTENNE' : s.cue ? cueTagText(s) : 'PRÊT';
+    s.tile.querySelector('.tag').textContent = s.done && s.id === progId ? 'FINI' : s.id === progId ? 'ANTENNE' : s.cue ? cueTagText(s) : 'PRÊT';
+    s.tile.classList.toggle('done', !!s.done && s.id === progId);
     s.tile.classList.toggle('cued', !!s.cue && s.id !== progId);
     const cb = s.tile.querySelector('.cue');
     cb.hidden = s.kind !== 'remote';
@@ -3649,6 +3667,37 @@ function sendPrompter(extra){
   const payload = Object.assign({sections: S.rundown.map(it => ({t: it.title || '', x: it.text || ''})), speed: S.prompter.speed, size: S.prompter.size, mirror: !!S.prompter.mirror, playing: P.playing}, extra || {});
   for (const s of sources) if (s.role === 'presenter' && s.conn && s.conn.open) { try { s.conn.send({prompt: payload}); } catch (e) {} }
 }
+
+/* ---------- « reportage terminé » signalé par l'iPad caméra à l'antenne (v1.5) ---------- */
+function doneBeep(){
+  try { ensureAudio(); if (!AC) return; const t = AC.currentTime;
+    [0, .18].forEach((d, i) => { const o = AC.createOscillator(), g = AC.createGain(); o.frequency.value = i ? 1046 : 784;
+      g.gain.setValueAtTime(0, t+d); g.gain.linearRampToValueAtTime(.18, t+d+.02); g.gain.exponentialRampToValueAtTime(.001, t+d+.16);
+      o.connect(g); g.connect(AC.destination); o.start(t+d); o.stop(t+d+.18); }); } catch (e) {}
+}
+const presenterSource = () => sources.find(x => x.role === 'presenter' && x.id !== progId);
+function renderDone(){
+  const s = progSource(), on = !!(s && s.done);
+  $('#doneAlert').hidden = !on;
+  if (!on) return;
+  const back = presenterSource();
+  $('#doneTxt').textContent = `« ${s.label} » a fini son reportage.` + (back ? '' : ' Choisissez la prochaine image.');
+  $('#doneBack').hidden = !back;
+  if (back) $('#doneBack').textContent = `Rendre l'antenne à « ${back.label} » (Entrée)`;
+}
+function setDone(s, on){
+  if (on && s.id !== progId) on = false;            // seul l'iPad à l'antenne peut signaler la fin
+  if (!!s.done === on) return;
+  s.done = on ? Date.now() : 0;
+  if (on) { doneBeep(); toast(`« ${s.label} » : reportage terminé.`); }
+  renderMultiview(); renderDone();
+}
+$('#doneBack').addEventListener('click', () => { const b = presenterSource(); if (b) switchSource(b.id); });
+$('#doneOk').addEventListener('click', () => { $('#doneAlert').hidden = true; });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || $('#doneAlert').hidden || e.target.closest('input,textarea,select,[contenteditable]')) return;
+  const b = presenterSource(); if (b) { e.preventDefault(); switchSource(b.id); }
+});
 
 /* ---------- alerte « tu vas passer à l'antenne » pour les iPad caméras ---------- */
 const cueSeconds = () => Math.max(3, Math.min(30, Math.round(+S.cueSeconds || 10)));
@@ -3938,6 +3987,7 @@ function startRegiePeer(){
     if (conn.metadata && conn.metadata.role === 'obs') { obsAttach(peer, conn); return; }
     conns[conn.peer] = conn;
     conn.on('open', () => { const s = sources.find(x => x.id === 'r:' + conn.peer); if (s) { s.conn = conn; sendTally(); sendPrompter(); } });
+    conn.on('data', d => { if (d && 'done' in d) { const s = sources.find(x => x.id === 'r:' + conn.peer); if (s) setDone(s, !!d.done); } });
     conn.on('close', () => { delete conns[conn.peer]; const s = sources.find(x => x.id === 'r:' + conn.peer); if (s) { toast(`« ${s.label} » s'est déconnectée.`); removeSource(s.id); } });
   });
   peer.on('call', call => {
@@ -4154,6 +4204,11 @@ function cmRender(){
   const rest = Math.ceil((cmCueUntil - Date.now())/1000);
   el.textContent = state === 'live' ? '● À L\u2019ANTENNE' : state === 'cue' ? (rest > 0 ? 'ATTENTION · PRÉPAREZ-VOUS' : 'PRÊTS · À L\u2019ANTENNE IMMINENTE') : state === 'ready' ? 'CONNECTÉE · EN ATTENTE' : 'NON CONNECTÉE';
   $('#camMode').classList.toggle('on-air', state === 'live');
+  // bouton « Reportage terminé » : iPad caméra à l'antenne seulement
+  if (state !== 'live') cmDoneSent = false;
+  const db = $('#cmDone'); db.hidden = !(state === 'live' && cm.role === 'camera');
+  db.classList.toggle('sent', cmDoneSent);
+  db.innerHTML = cmDoneSent ? '✓ RÉGIE PRÉVENUE<small>Toucher pour annuler</small>' : '■ REPORTAGE TERMINÉ<small>Prévenir la régie</small>';
   $('#camMode').classList.toggle('cue', state === 'cue');
   $('#cmCount').hidden = state !== 'cue';
   if (state === 'cue') {
@@ -4185,6 +4240,13 @@ async function cmApplyNet(force){
     try { const prm = vs.getParameters(); if (prm.encodings && prm.encodings[0]) { prm.encodings[0].maxBitrate = p.maxBitrate; await vs.setParameters(prm); cmNetKey = key; } } catch (e2) {}
   }
 }
+let cmDoneSent = false;
+$('#cmDone').addEventListener('click', () => {
+  if (!cm.conn || !cm.conn.open || cmBase !== 'live') return;
+  cmDoneSent = !cmDoneSent;
+  try { cm.conn.send({done: cmDoneSent}); } catch (e) {}
+  cmRender();
+});
 function cmTally(state){ cmBase = state; if (state === 'live' || state === 'off') cmCueUntil = 0; cmRender(); }
 function cmCue(c){
   cmCueUntil = c ? Date.now() + Math.max(0, +c.seconds || 0)*1000 : 0;

@@ -1,5 +1,8 @@
 # Historique des versions
 
+## 1.5.0 — décembre 2026
+- **« Reportage terminé »** : quand un iPad caméra est à l'antenne, le journaliste a un grand bouton pour prévenir la régie que son reportage est fini (on peut annuler en le retouchant). La régie affiche une alerte bleue au-dessus de l'image programme, avec un double bip et la vignette qui clignote, et un bouton (ou la touche Entrée) pour rendre l'antenne au présentateur.
+
 ## 1.4.0 — novembre 2026
 - **Sortie vers OBS Studio** : onglet Caméra › *Sortie vers OBS Studio*, adresse à coller dans une source **Navigateur** d'OBS (1280 × 720, « Contrôler l'audio via OBS »). OBS reçoit l'image programme habillée et le son du JT, sans l'interface, et se reconnecte tout seul si la régie est rechargée.
 - La régie libère son code en quittant la page et réessaie seule si le code semble encore pris : plus de « code déjà utilisé » après un simple rechargement.
