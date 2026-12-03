@@ -1,5 +1,8 @@
 # Historique des versions
 
+## 1.6.1 — décembre 2026
+- **Relais du direct réparé** : `relais-direct.js` refusait de démarrer (« require is not defined in ES module scope ») parce que le `package.json` du dépôt déclare les fonctions Netlify en modules ES. Un petit `relais/package.json` rétablit le format CommonJS pour le relais, sans toucher aux fonctions.
+
 ## 1.6.0 — décembre 2026
 - **Bouton ÉCRANS** : diffuse le JT en direct (image habillée et son) sur les écrans de l'application **Affichage**, à la place de leurs playlists. Choix des écrans (tous ou certains) et réglages dans l'onglet Caméra › *Diffusion sur les écrans* (adresse de l'Affichage + clé de la régie). Les écrans reprennent leur playlist à l'arrêt, ou seuls au bout de quelques minutes si la régie est fermée.
 
