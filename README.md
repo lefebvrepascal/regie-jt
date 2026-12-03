@@ -53,6 +53,7 @@ Conçue au **Collège du Sacré-Cœur de Halluin** pour le cours d'iPad de 6e. F
 | Wi-Fi qui isole les appareils (« connectée » mais sans image) | Relais TURN via `/api/ice`. À activer une fois : créez une clé TURN gratuite sur Cloudflare (*Realtime › TURN Server*), puis dans Netlify (*Project configuration › Environment variables*) ajoutez `CF_TURN_KEY_ID` et `CF_TURN_API_TOKEN`, et relancez un déploiement. Autre serveur TURN : `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL`. |
 | La connexion se coupe quand beaucoup d'iPad sont connectés | Seul l'iPad à l'antenne envoie une image de qualité, les autres une petite image économe. Onglet Caméra › **Débit des iPad** : passez en « Économe » sur un Wi-Fi chargé. La régie affiche le flux reçu en temps réel. Si le relais TURN est actif, l'image passe par internet : le débit compte deux fois sur la connexion du collège. |
 | Utiliser le JT dans OBS Studio | Onglet Caméra › **Sortie vers OBS Studio** : copiez l'adresse, puis dans OBS *Sources › + › Navigateur*, collez-la, 1280 × 720, cochez « Contrôler l'audio via OBS ». Gardez la régie ouverte et affichée. |
+| Diffuser le JT sur les écrans du collège | Console Affichage › *Réglages & aide › Régie JT* : copiez la clé. Régie › onglet Caméra › **Diffusion sur les écrans** : adresse de l'Affichage + clé, choisissez les écrans, puis bouton **ÉCRANS** en haut. |
 | Tout est bloqué | Partage de connexion d'un téléphone ou mini-routeur 4G pour le studio. |
 
 Pour forcer l'ancien fonctionnement : ajoutez `?signal=peerjs` à l'adresse de la régie **et** des iPad.
