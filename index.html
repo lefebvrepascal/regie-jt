@@ -194,6 +194,12 @@ body.is-rec .pf-rec{color:var(--rec)}
 body.is-live .btn.live{background:#7c3aed;border-color:#7c3aed;color:#fff;animation:livepulse 1.6s ease-in-out infinite}
 @keyframes livepulse{50%{box-shadow:0 0 0 6px rgba(124,58,237,.25)}}
 @media (prefers-reduced-motion:reduce){body.is-live .btn.live{animation:none}}
+.btn.ecr{font-family:var(--display);font-size:18px;letter-spacing:.06em;padding:6px 14px;background:#0f2238;border-color:#1f4c7a;color:#9fd0ff}
+body.is-ecr .btn.ecr{background:#1b6fd8;border-color:#1b6fd8;color:#fff;animation:livepulse 1.6s ease-in-out infinite}
+.aff-list{display:flex;flex-direction:column;gap:4px;margin:6px 0;max-height:220px;overflow:auto}
+.aff-list label{display:flex;gap:8px;align-items:center;font-size:13.5px}
+.aff-list .dot{width:8px;height:8px;border-radius:50%;background:#5b6472;flex:none}
+.aff-list .dot.on{background:var(--ok)}
 .live-wrap{position:fixed;inset:0;z-index:65;background:rgba(5,7,10,.72);display:flex;align-items:flex-start;justify-content:center;padding:calc(24px + env(safe-area-inset-top,0px)) 16px 24px;overflow:auto}
 .live-card{width:min(860px,100%);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:14px;box-shadow:0 20px 60px #000a}
 .live-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -295,6 +301,7 @@ body.is-live .btn.live{background:#7c3aed;border-color:#7c3aed;color:#fff;animat
   <span class="rec-time" id="recTime">00:00</span>
   <button class="btn rec" id="recBtn" title="Enregistrer (R)">● REC</button>
   <button class="btn live" id="liveBtn" title="Diffuser en direct sur les réseaux sociaux">DIRECT</button>
+  <button class="btn ecr" id="ecrBtn" title="Diffuser le JT en direct sur les écrans de l'établissement (application Affichage)">ÉCRANS</button>
   <button class="btn" id="pfBtn" title="Prompteur plein écran (P)">Prompteur</button>
   <button class="btn" id="camModeBtn" title="Choisir le rôle de cet appareil : régie, présentateur ou caméra">Changer de rôle</button>
   <button class="btn" id="fsBtn" title="Afficher l'image programme en plein écran">Plein écran</button>
@@ -410,6 +417,13 @@ body.is-live .btn.live{background:#7c3aed;border-color:#7c3aed;color:#fff;animat
           <li>Gardez cette régie ouverte et affichée : OBS reçoit l'image en direct et se reconnecte tout seul si la régie est rechargée.</li>
         </ol>
         <p class="note" id="obsState">Aucune sortie OBS connectée.</p>
+        <h3>Diffusion sur les écrans (Affichage)</h3>
+        <p class="note">Le bouton <b>ÉCRANS</b> (en haut) remplace les playlists des écrans choisis par le JT en direct, image et son. Ils reprennent leur playlist à l'arrêt de la diffusion. Une alerte de l'Affichage reste prioritaire.</p>
+        <label class="field"><span>Adresse de l'Affichage</span><input type="url" id="affUrl" data-k="affUrl" placeholder="https://affichage-sacre-coeur.netlify.app" spellcheck="false"></label>
+        <label class="field"><span>Clé de la régie (console Affichage › Réglages &amp; aide › Régie JT)</span><input type="password" id="affKey" data-k="affKey" autocomplete="off" spellcheck="false"></label>
+        <div class="row"><button class="btn sm" id="affLoad" type="button">Afficher les écrans</button></div>
+        <div class="aff-list" id="affList" hidden></div>
+        <p class="note" id="affState"></p>
 
         <h3>Caméra à l'antenne : <span id="profName" style="color:var(--fg);text-transform:none;letter-spacing:0">aucune</span></h3>
         <p class="note">Les réglages ci-dessous sont mémorisés pour chaque caméra.</p>
@@ -2971,7 +2985,7 @@ const DEFAULT = {
   ],
   active:0,
   prompter:{speed:50, size:52, mirror:false},
-  camPageUrl:'', cueSeconds:'10', cueAuto:false, netQuality:'normal',
+  camPageUrl:'', cueSeconds:'10', cueAuto:false, netQuality:'normal', affUrl:'https://affichage-sacre-coeur.netlify.app', affKey:'', affScreens:[],
   live:{remember:false, dests:{
     fb:{on:false, url:'rtmps://live-api-s.facebook.com:443/rtmp/', key:''},
     ig:{on:false, url:'', key:'', vertical:true},
@@ -3984,7 +3998,7 @@ function startRegiePeer(){
   const peer = regiePeer = new Peer(peerIdFor(REGIE_CODE), PEER_OPTS());
   peer.on('open', () => { startRegiePeer.tries = 0; setNet(NET.turn ? 'Prête · relais actif' : 'Prête à recevoir', 'on'); });
   peer.on('connection', conn => {
-    if (conn.metadata && conn.metadata.role === 'obs') { obsAttach(peer, conn); return; }
+    if (conn.metadata && (conn.metadata.role === 'obs' || conn.metadata.role === 'ecran')) { obsAttach(peer, conn, conn.metadata.role); return; }
     conns[conn.peer] = conn;
     conn.on('open', () => { const s = sources.find(x => x.id === 'r:' + conn.peer); if (s) { s.conn = conn; sendTally(); sendPrompter(); } });
     conn.on('data', d => { if (d && 'done' in d) { const s = sources.find(x => x.id === 'r:' + conn.peer); if (s) setDone(s, !!d.done); } });
@@ -4035,21 +4049,22 @@ function obsProgramStream(){
 function obsUpdateUI(){
   const u = $('#obsUrl'); if (u) u.value = camPageURL('obs') || '';
   const st = $('#obsState'); if (!st) return;
-  const n = obsOuts.size;
+  if (typeof ecrUpdateUI === 'function') try { ecrUpdateUI(); } catch (e) {}
+  const n = [...obsOuts.values()].filter(o => o.role !== 'ecran').length;
   st.textContent = n ? `● ${n} sortie${n > 1 ? 's' : ''} OBS connectée${n > 1 ? 's' : ''} : OBS reçoit l'image programme.` : 'Aucune sortie OBS connectée.';
   st.style.color = n ? '#7ee2a8' : '';
 }
-function obsAttach(peer, conn){
+function obsAttach(peer, conn, role = 'obs'){
   const drop = () => { const o = obsOuts.get(conn.peer); if (!o) return; obsOuts.delete(conn.peer); try { o.call && o.call.close(); } catch (e) {} obsUpdateUI(); };
   conn.on('open', () => {
     drop();
     const call = peer.call(conn.peer, obsProgramStream(), {metadata:{role:'program'}});
-    obsOuts.set(conn.peer, {conn, call}); obsUpdateUI();
-    toast('Sortie OBS Studio connectée.');
+    obsOuts.set(conn.peer, {conn, call, role}); obsUpdateUI();
+    if (role === 'obs') toast('Sortie OBS Studio connectée.');
     // réseau local : on autorise un débit élevé pour une belle image dans OBS
     const pc = call && call.peerConnection;
     const boost = async () => { try { const vs = pc.getSenders().find(x => x.track && x.track.kind === 'video'); const prm = vs.getParameters();
-      prm.degradationPreference = 'maintain-resolution'; if (prm.encodings && prm.encodings[0]) { prm.encodings[0].maxBitrate = 6000000; prm.encodings[0].maxFramerate = 30; await vs.setParameters(prm); } } catch (e) {} };
+      prm.degradationPreference = 'maintain-resolution'; if (prm.encodings && prm.encodings[0]) { prm.encodings[0].maxBitrate = role === 'ecran' ? 2500000 : 6000000; prm.encodings[0].maxFramerate = 30; await vs.setParameters(prm); } } catch (e) {} };
     if (pc) pc.addEventListener('connectionstatechange', () => { if (pc.connectionState === 'connected') boost(); else if (pc.connectionState === 'failed') drop(); });
     if (call) { call.on('close', drop); call.on('error', drop); }
   });
@@ -4061,12 +4076,93 @@ $('#obsCopy').addEventListener('click', async () => {
   catch (e) { $('#obsUrl').select(); toast('Sélectionnez l’adresse et copiez-la (Ctrl+C / Cmd+C).'); }
 });
 
-/* page de sortie ouverte dans OBS : plein écran, sans interface, reconnexion automatique */
-function enterObsMode(code){
+/* ---------- diffusion sur les écrans via l'application Affichage (v1.6) ----------
+   La régie demande à l'Affichage de remplacer la playlist des écrans choisis par la page « #ecran-CODE » ;
+   chaque écran reçoit alors l'image programme comme une sortie OBS. La régie renouvelle la diffusion chaque minute. */
+let ecrOn = false, ecrTimer = 0, ecrBusy = false;
+const affBase = () => String(S.affUrl || '').trim().replace(/\/+(admin)?\/?$/, '').replace(/\/$/, '');
+async function affApi(method, path, body){
+  const base = affBase();
+  if (!/^https:\/\/[^\s/]+/i.test(base)) throw new Error("Indiquez l'adresse de l'Affichage (https://…) dans l'onglet Caméra.");
+  if (!String(S.affKey || '').trim()) throw new Error("Collez la clé de la régie (console Affichage › Réglages & aide › Régie JT) dans l'onglet Caméra.");
+  let r;
+  try { r = await fetch(base + '/api/regie/' + path, {method, headers:{'Content-Type':'application/json', 'X-Regie-Key': String(S.affKey).trim()}, body: body ? JSON.stringify(body) : undefined, keepalive: method === 'DELETE'}); }
+  catch (e) { throw new Error("Affichage injoignable : vérifiez l'adresse et la connexion internet."); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || (r.status === 404 ? "Cet Affichage ne connaît pas la Régie JT : mettez-le à jour." : 'Erreur ' + r.status));
+  return d;
+}
+function ecrCountOuts(){ let n = 0; for (const o of obsOuts.values()) if (o.role === 'ecran') n++; return n; }
+function ecrUpdateUI(msg){
+  document.body.classList.toggle('is-ecr', ecrOn);
+  $('#ecrBtn').textContent = ecrOn ? '● ÉCRANS' : 'ÉCRANS';
+  $('#ecrBtn').title = ecrOn ? 'Arrêter la diffusion sur les écrans' : "Diffuser le JT en direct sur les écrans de l'établissement (application Affichage)";
+  const n = ecrCountOuts(), st = $('#affState');
+  if (msg != null) st.dataset.msg = msg;
+  st.textContent = (st.dataset.msg || '') + (ecrOn ? ` ${n} écran${n > 1 ? 's' : ''} reçoi${n > 1 ? 'vent' : 't'} l'image.` : '');
+}
+async function affLoadScreens(){
+  const box = $('#affList');
+  const d = await affApi('GET', 'screens');
+  const sel = new Set(S.affScreens || []), all = !sel.size;
+  box.innerHTML = '';
+  const mk = (id, label, checked, online) => { const l = document.createElement('label');
+    l.innerHTML = `<input type="checkbox"${checked ? ' checked' : ''}>${online == null ? '' : `<span class="dot${online ? ' on' : ''}"></span>`}<span></span>`;
+    l.querySelector('span:last-child').textContent = label; l.querySelector('input').dataset.id = id; box.appendChild(l); return l.querySelector('input'); };
+  const allBox = mk('*', `Tous les écrans (${d.screens.length})`, all);
+  d.screens.forEach(x => mk(x.id, x.name + (x.location ? ' · ' + x.location : '') + (x.online ? '' : ' (hors ligne)'), !all && sel.has(x.id), x.online));
+  const sync = e => {
+    const boxes = [...box.querySelectorAll('input')].filter(i => i.dataset.id !== '*');
+    if (e && e.target === allBox) { if (allBox.checked) boxes.forEach(i => i.checked = false); }
+    else if (boxes.some(i => i.checked)) allBox.checked = false;
+    if (!boxes.some(i => i.checked)) allBox.checked = true;
+    S.affScreens = allBox.checked ? [] : boxes.filter(i => i.checked).map(i => i.dataset.id); save();
+    if (ecrOn) ecrPush().catch(() => {});
+  };
+  box.addEventListener('change', sync); sync();
+  box.hidden = false;
+  ecrUpdateUI(`${d.school || 'Affichage'} : ${d.screens.length} écran${d.screens.length > 1 ? 's' : ''}, dont ${d.screens.filter(x => x.online).length} en ligne.` + (d.direct ? ' Une diffusion est en cours.' : ''));
+  return d;
+}
+async function ecrPush(){
+  const url = camPageURL('ecran');
+  if (!url) throw new Error("Ouvrez la régie depuis son adresse en ligne (https) pour diffuser sur les écrans.");
+  const d = await affApi('POST', 'direct', {url, title: (S.brand && S.brand.name) || 'Journal télévisé', screens: S.affScreens || []});
+  return d;
+}
+async function ecrStart(){
+  if (!regiePeer) startRegiePeer();
+  const d = await ecrPush();
+  ecrOn = true;
+  clearInterval(ecrTimer); ecrTimer = setInterval(() => ecrPush().catch(e => ecrUpdateUI('Renouvellement impossible : ' + e.message)), 60000);
+  const n = d.count || 0, cible = S.affScreens && S.affScreens.length ? `${n} écran${n > 1 ? 's' : ''}` : `tous les écrans (${n})`;
+  ecrUpdateUI(`Diffusion lancée sur ${cible}. Ils basculent dans les 10 à 30 secondes.`);
+  toast('Le JT part sur les écrans : ils basculent dans les 10 à 30 secondes.');
+}
+async function ecrStop(){
+  clearInterval(ecrTimer); ecrTimer = 0; ecrOn = false; ecrUpdateUI('Diffusion arrêtée : les écrans reprennent leur playlist.');
+  for (const [id, o] of obsOuts) if (o.role === 'ecran') { try { o.call && o.call.close(); o.conn.close(); } catch (e) {} obsOuts.delete(id); }
+  await affApi('DELETE', 'direct');
+}
+$('#ecrBtn').addEventListener('click', async () => {
+  if (ecrBusy) return; ecrBusy = true;
+  try { if (ecrOn) { await ecrStop(); toast('Diffusion sur les écrans arrêtée.'); } else await ecrStart(); }
+  catch (e) {
+    toast(e.message); ecrUpdateUI(e.message);
+    if (!ecrOn) { const b = document.querySelector('.tabs [data-tab="cam"]'); if (b) b.click(); $('#affUrl').scrollIntoView({block:'center'}); }
+  }
+  finally { ecrBusy = false; obsUpdateUI(); }
+});
+$('#affLoad').addEventListener('click', () => affLoadScreens().catch(e => { ecrUpdateUI(e.message); toast(e.message); }));
+window.addEventListener('pagehide', () => { if (ecrOn) { try { affApi('DELETE', 'direct'); } catch (e) {} } });
+
+/* page de sortie ouverte dans OBS (#obs-CODE) ou sur un écran de l'Affichage (#ecran-CODE) : plein écran, sans interface */
+function enterObsMode(code, role = 'obs'){
   inCamMode = true;
-  document.title = 'Sortie OBS — Régie JT';
+  const ecran = role === 'ecran';
+  document.title = ecran ? 'Journal télévisé — en direct' : 'Sortie OBS — Régie JT';
   const box = document.createElement('div'); box.className = 'obs-mode';
-  box.innerHTML = '<video autoplay playsinline></video><div class="obs-msg"><b>RÉGIE JT · SORTIE OBS</b><span></span></div>';
+  box.innerHTML = `<video autoplay playsinline></video><div class="obs-msg"><b>${ecran ? 'JOURNAL TÉLÉVISÉ' : 'RÉGIE JT · SORTIE OBS'}</b><span></span></div>`;
   document.body.appendChild(box);
   const video = box.querySelector('video'), msg = box.querySelector('.obs-msg span');
   const say = t => { msg.textContent = t; };
@@ -4081,7 +4177,7 @@ function enterObsMode(code){
     say(`Connexion à la régie ${code}…`);
     peer = new Peer('jt-sc-obs-' + rid(10), PEER_OPTS());
     peer.on('open', () => {
-      const conn = peer.connect(peerIdFor(code), {metadata:{role:'obs'}, reliable:true});
+      const conn = peer.connect(peerIdFor(code), {metadata:{role}, reliable:true});
       conn.on('open', () => { if (my === gen) say(`Connectée à la régie ${code}. En attente de l'image…`); });
       conn.on('close', () => { if (my === gen) retry('La régie a été fermée. Nouvelle tentative…'); });
     });
@@ -4978,9 +5074,9 @@ if (navigator.mediaDevices?.getUserMedia) listCams().catch(()=>{});
 syncProfName();
 {
   const m = location.hash.match(/^#(cam|presentateur)(?:-([A-Za-z0-9]{5}))?$/);
-  const mo = location.hash.match(/^#obs-([A-Za-z0-9]{5})$/i);
+  const mo = location.hash.match(/^#(obs|ecran)-([A-Za-z0-9]{5})$/i);
   let saved = null; try { saved = localStorage.getItem(ROLE_KEY); } catch (e) {}
-  if (mo) enterObsMode(mo[1].toUpperCase());
+  if (mo) enterObsMode(mo[2].toUpperCase(), mo[1].toLowerCase());
   else if (m) { const r = m[1] === 'presentateur' ? 'presenter' : 'camera'; try { localStorage.setItem(ROLE_KEY, r); } catch (e) {} enterCamMode(m[2] ? m[2].toUpperCase() : '', r); }
   else if (location.hash === '#regie' || saved === 'regie') { try { localStorage.setItem(ROLE_KEY, 'regie'); } catch (e) {} startRegiePeer(); }
   else if (saved === 'presenter' || saved === 'camera') enterCamMode('', saved);

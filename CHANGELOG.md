@@ -1,5 +1,8 @@
 # Historique des versions
 
+## 1.6.0 — décembre 2026
+- **Bouton ÉCRANS** : diffuse le JT en direct (image habillée et son) sur les écrans de l'application **Affichage**, à la place de leurs playlists. Choix des écrans (tous ou certains) et réglages dans l'onglet Caméra › *Diffusion sur les écrans* (adresse de l'Affichage + clé de la régie). Les écrans reprennent leur playlist à l'arrêt, ou seuls au bout de quelques minutes si la régie est fermée.
+
 ## 1.5.0 — décembre 2026
 - **« Reportage terminé »** : quand un iPad caméra est à l'antenne, le journaliste a un grand bouton pour prévenir la régie que son reportage est fini (on peut annuler en le retouchant). La régie affiche une alerte bleue au-dessus de l'image programme, avec un double bip et la vignette qui clignote, et un bouton (ou la touche Entrée) pour rendre l'antenne au présentateur.
 
