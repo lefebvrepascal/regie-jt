@@ -1,5 +1,8 @@
 # Historique des versions
 
+## 1.7.0 — décembre 2026
+- **Sous-titres en direct** : bouton *Sous-titres* (touche U) et réglages dans l'onglet Caméra (8 langues). L'iPad à l'antenne (caméra ou présentatrice) transcrit avec la dictée de Safari ; la régie incruste les sous-titres dans l'image programme (enregistrement, direct, OBS, écrans). Première fois : bouton « Activer les sous-titres » sur l'iPad. Sécurité : si iOS coupe le micro en lançant la dictée, la dictée s'arrête et le son est rétabli.
+
 ## 1.6.0 — décembre 2026
 - **Bouton ÉCRANS** : diffuse le JT en direct (image habillée et son) sur les écrans de l'application **Affichage**, à la place de leurs playlists. Choix des écrans (tous ou certains) et réglages dans l'onglet Caméra › *Diffusion sur les écrans* (adresse de l'Affichage + clé de la régie). Les écrans reprennent leur playlist à l'arrêt, ou seuls au bout de quelques minutes si la régie est fermée.
 

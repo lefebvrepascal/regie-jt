@@ -166,6 +166,8 @@ body.is-rec .pf-rec{color:var(--rec)}
 .done-alert b{font:800 18px var(--display);letter-spacing:.06em;color:#fff}
 .done-alert .sp{flex:1}
 .cm-done{position:absolute;left:50%;bottom:calc(22px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:4;min-height:64px;padding:0 28px;border-radius:14px;border:3px solid #fff;background:#1b6fd8;color:#fff;font:800 22px var(--display);letter-spacing:.08em;box-shadow:0 6px 30px rgba(0,0,0,.6);cursor:pointer;white-space:nowrap}
+.cm-capbtn{position:absolute;left:50%;top:calc(80px + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:5;min-height:54px;padding:0 24px;border-radius:12px;border:2px solid #fff;background:#6b3fd8;color:#fff;font:700 19px var(--ui);box-shadow:0 6px 24px rgba(0,0,0,.5)}
+.cm-cap{position:absolute;left:50%;bottom:calc(110px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:3;max-width:86%;padding:8px 16px;border-radius:8px;background:rgba(0,0,0,.65);color:#fff;font:600 20px/1.35 var(--ui);text-align:center}
 .cm-done.sent{background:#0f7a43;border-color:#b7f5cf}
 .cm-done small{display:block;font:600 13px var(--ui);letter-spacing:0;opacity:.9}
 
@@ -336,6 +338,7 @@ body.is-ecr .btn.ecr{background:#1b6fd8;border-color:#1b6fd8;color:#fff;animatio
       <button class="qbtn" id="qLower" aria-pressed="false">Bandeau titre <kbd>B</kbd></button>
       <button class="qbtn" id="qIllus" aria-pressed="false">Illustration <kbd>I</kbd></button>
       <button class="qbtn" id="qTicker" aria-pressed="false">Bandeau défilant <kbd>T</kbd></button>
+      <button class="qbtn" id="qCap" aria-pressed="false" title="Sous-titres en direct de l'iPad à l'antenne">Sous-titres <kbd>U</kbd></button>
       <button class="qbtn go" id="qIntro">Générique <kbd>G</kbd></button>
     </div>
     <div class="recs" id="recsWrap" hidden>
@@ -398,6 +401,13 @@ body.is-ecr .btn.ecr{background:#1b6fd8;border-color:#1b6fd8;color:#fff;animatio
           <label class="field" style="flex:0 0 auto"><span>Décompte « Prévenir »</span><select id="cueSeconds" data-k="cueSeconds"><option value="5">5 s</option><option value="10">10 s</option><option value="15">15 s</option><option value="20">20 s</option><option value="30">30 s</option></select></label>
           <label class="check" style="flex:1;min-width:180px"><input type="checkbox" id="cueAuto" data-k="cueAuto"> Basculer à l'antenne automatiquement à la fin du décompte</label>
         </div>
+        <h3>Sous-titres en direct</h3>
+        <label class="check"><input type="checkbox" id="capOn" data-k="capOn"> Sous-titrer en direct l'iPad à l'antenne (caméra ou présentatrice)</label>
+        <label class="field"><span>Langue parlée</span><select id="capLang" data-k="capLang">
+          <option value="fr-FR">Français</option><option value="en-GB">English</option><option value="de-DE">Deutsch</option>
+          <option value="es-ES">Español</option><option value="it-IT">Italiano</option><option value="pt-PT">Português</option><option value="pl-PL">Polski</option><option value="nl-NL">Nederlands</option>
+        </select></label>
+        <p class="note">La dictée de l'iPad (Safari) transcrit ce qui est dit et la régie incruste les sous-titres dans l'image du programme (enregistrement, direct, OBS, écrans). Sur l'iPad : Réglages › Général › Clavier › <b>Dictée activée</b>. La première fois, l'iPad demande l'autorisation : touchez « Activer les sous-titres » puis « Autoriser ». <span id="capState"></span></p>
         <label class="field"><span>Débit des iPad (réseau du collège)</span><select id="netQuality" data-k="netQuality">
           <option value="eco">Économe — Wi-Fi chargé, beaucoup d'iPad (antenne 480p ≈ 0,7 Mb/s)</option>
           <option value="normal">Normal — conseillé (antenne 720p ≈ 1,2 Mb/s)</option>
@@ -617,6 +627,8 @@ body.is-ecr .btn.ecr{background:#1b6fd8;border-color:#1b6fd8;color:#fff;animatio
   <div class="pf-stage cm-prompt" id="cmPrompt" hidden><div class="pf-marker"></div><div class="pf-text" id="cmPromptText"></div></div>
   <div class="cm-pfsize" id="cmPfSize" hidden><button class="btn" data-cs="-1" aria-label="Texte du prompteur plus petit">A−</button><output id="cmPfVal">100 %</output><button class="btn" data-cs="1" aria-label="Texte du prompteur plus grand">A+</button></div>
   <div class="cm-tally" id="cmTally">NON CONNECTÉE</div>
+  <button class="cm-capbtn" id="cmCapBtn" type="button" hidden>Activer les sous-titres</button>
+  <div class="cm-cap" id="cmCap" hidden></div>
   <button class="cm-done" id="cmDone" type="button" hidden>■ REPORTAGE TERMINÉ<small>Prévenir la régie</small></button>
   <div class="cm-count" id="cmCount" hidden><b id="cmCountN">10</b><span id="cmCountT">À l'antenne dans</span></div>
   <div class="cm-panel" id="cmPanel">
@@ -2985,7 +2997,7 @@ const DEFAULT = {
   ],
   active:0,
   prompter:{speed:50, size:52, mirror:false},
-  camPageUrl:'', cueSeconds:'10', cueAuto:false, netQuality:'normal', affUrl:'https://affichage-sacre-coeur.netlify.app', affKey:'', affScreens:[],
+  camPageUrl:'', cueSeconds:'10', cueAuto:false, netQuality:'normal', capOn:false, capLang:'fr-FR', affUrl:'https://affichage-sacre-coeur.netlify.app', affKey:'', affScreens:[],
   live:{remember:false, dests:{
     fb:{on:false, url:'rtmps://live-api-s.facebook.com:443/rtmp/', key:''},
     ig:{on:false, url:'', key:'', vertical:true},
@@ -3322,6 +3334,46 @@ function drawTicker(now){
   ctx.beginPath(); ctx.moveTo(lw, y); ctx.lineTo(lw+14, y+h/2); ctx.lineTo(lw, y+h); ctx.fill();
   ctx.font = `800 26px ${DISP}`; ctx.fillStyle = '#fff'; ctx.fillText(label, 22, y + h/2 + 1);
 }
+/* ---------- sous-titres en direct (v1.7) : texte dicté par l'iPad à l'antenne, incrusté par la régie ---------- */
+let capText = '', capAt = 0, capFrom = '';
+function capReceive(s, c){
+  if (!S.capOn || s.id !== progId) return;
+  capText = String(c.t || '').replace(/\s+/g, ' ').trim().slice(-220); capAt = performance.now(); capFrom = s.id;
+  const st = $('#capState'); if (st) { st.textContent = `● Sous-titres reçus de « ${s.label} ».`; st.style.color = '#7ee2a8'; }
+}
+const capErrShown = {};
+function capError(s, code){
+  const msg = {
+    unsupported: "la dictée n'est pas disponible dans ce navigateur (utilisez Safari à jour)",
+    denied: "l'autorisation de reconnaissance vocale a été refusée (Réglages › Safari › Micro / Dictée)",
+    audio: "l'iPad a coupé son micro en lançant la dictée : sous-titres arrêtés sur cet iPad pour garder le son",
+    network: "la dictée n'a pas accès à internet",
+    gesture: "touchez « Activer les sous-titres » sur l'iPad",
+  }[code] || ('erreur de dictée (' + code + ')');
+  const st = $('#capState'); if (st) { st.textContent = `« ${s.label} » : ${msg}.`; st.style.color = '#ffb4a8'; }
+  if (capErrShown[s.id + code]) return; capErrShown[s.id + code] = 1;
+  toast(`Sous-titres « ${s.label} » : ${msg}.`);
+}
+function wrapLines(text, maxW){
+  const words = text.split(' '), lines = []; let cur = '';
+  for (const w of words) { const t = cur ? cur + ' ' + w : w; if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t; }
+  if (cur) lines.push(cur); return lines;
+}
+function drawCaption(now){
+  if (!S.capOn || !capText || capFrom !== progId || now - capAt > 4500) return;
+  const fade = clamp((4500 - (now - capAt)) / 500, 0, 1);
+  ctx.save(); ctx.globalAlpha = fade;
+  ctx.font = `600 34px ${UIF}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+  const lines = wrapLines(capText, W * .8).slice(-2), lh = 46, pad = 16;
+  const bw = Math.max(...lines.map(l => ctx.measureText(l).width)) + pad*2, bh = lines.length*lh + pad;
+  const bottom = (S.brand.tickerOn ? H - 46 : H) - (lowerV > 0.05 ? 150 : 34);
+  const y = bottom - bh, x = W/2 - bw/2;
+  ctx.fillStyle = 'rgba(0,0,0,.72)'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, bw, bh, 10) : ctx.rect(x, y, bw, bh); ctx.fill();
+  ctx.fillStyle = '#fff';
+  lines.forEach((l, i) => ctx.fillText(l, W/2, y + pad/2 + lh*i + lh/2));
+  ctx.restore(); ctx.textAlign = 'left';
+}
+const toggleCap = () => { S.capOn = !S.capOn; save(); syncInputs(); syncQuick(); sendTally(); if (!S.capOn) capText = ''; toast(S.capOn ? "Sous-titres en direct activés : l'iPad à l'antenne transcrit." : 'Sous-titres désactivés.'); };
 function drawLower(){
   const it = S.rundown[S.active];
   if (!it || lowerV <= 0) return;
@@ -3635,6 +3687,7 @@ function switchSource(id, force){
   if (progId === id && !force) return;
   if (progId !== id) saveProfile();
   for (const x of sources) if (x.done && x.id !== id) x.done = 0;
+  capText = '';
   progId = id; video = s.video; lastDest = null;
   if (s.cue) { s.cue = null; sendCue(s); }
   const p = S.profiles[s.pkey];
@@ -3674,7 +3727,7 @@ function renderMultiview(){
   });
 }
 function sendTally(){
-  for (const s of sources) if (s.conn && s.conn.open) { try { s.conn.send({tally: s.id === progId, rec: !!rec, net: NET_LEVELS[S.netQuality] ? S.netQuality : 'normal'}); } catch (e) {} }
+  for (const s of sources) if (s.conn && s.conn.open) { try { s.conn.send({tally: s.id === progId, rec: !!rec, net: NET_LEVELS[S.netQuality] ? S.netQuality : 'normal', cap: S.capOn ? (S.capLang || 'fr-FR') : ''}); } catch (e) {} }
 }
 /* ---------- prompteur sur l'iPad présentateur ---------- */
 function sendPrompter(extra){
@@ -4001,7 +4054,13 @@ function startRegiePeer(){
     if (conn.metadata && (conn.metadata.role === 'obs' || conn.metadata.role === 'ecran')) { obsAttach(peer, conn, conn.metadata.role); return; }
     conns[conn.peer] = conn;
     conn.on('open', () => { const s = sources.find(x => x.id === 'r:' + conn.peer); if (s) { s.conn = conn; sendTally(); sendPrompter(); } });
-    conn.on('data', d => { if (d && 'done' in d) { const s = sources.find(x => x.id === 'r:' + conn.peer); if (s) setDone(s, !!d.done); } });
+    conn.on('data', d => {
+      if (!d) return;
+      const s = sources.find(x => x.id === 'r:' + conn.peer); if (!s) return;
+      if ('done' in d) setDone(s, !!d.done);
+      if (d.cap) capReceive(s, d.cap);
+      if (d.capErr) capError(s, d.capErr);
+    });
     conn.on('close', () => { delete conns[conn.peer]; const s = sources.find(x => x.id === 'r:' + conn.peer); if (s) { toast(`« ${s.label} » s'est déconnectée.`); removeSource(s.id); } });
   });
   peer.on('call', call => {
@@ -4336,6 +4395,70 @@ async function cmApplyNet(force){
     try { const prm = vs.getParameters(); if (prm.encodings && prm.encodings[0]) { prm.encodings[0].maxBitrate = p.maxBitrate; await vs.setParameters(prm); cmNetKey = key; } } catch (e2) {}
   }
 }
+/* iPad : dictée Safari (Web Speech) pour les sous-titres, seulement à l'antenne */
+const SRClass = window.SpeechRecognition || window.webkitSpeechRecognition;
+const cmCapS = {lang:'', rec:null, want:false, ok:false, final:'', lastSend:0, restartT:0, broken:false, errSent:{}};
+function cmCapSendErr(code){ if (cmCapS.errSent[code]) return; cmCapS.errSent[code] = 1; try { cm.conn && cm.conn.open && cm.conn.send({capErr: code}); } catch (e) {} }
+function cmCapShow(t){ const el = $('#cmCap'); el.hidden = !t; el.textContent = t || ''; }
+function cmCapSync(){
+  const want = !!cmCapS.lang && cmBase === 'live' && !cmCapS.broken;
+  cmCapS.want = want;
+  if (!want) { $('#cmCapBtn').hidden = true; cmCapShow(''); if (cmCapS.rec) { try { cmCapS.rec.abort(); } catch (e) {} cmCapS.rec = null; } return; }
+  if (!SRClass) { cmCapSendErr('unsupported'); return; }
+  if (!cmCapS.rec) cmCapStart(false);
+}
+function cmCapStart(fromTap){
+  if (!cmCapS.want || cmCapS.rec) return;
+  const r = new SRClass(); cmCapS.rec = r;
+  r.lang = cmCapS.lang; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+  const at = cm.stream && cm.stream.getAudioTracks()[0];
+  r.onstart = () => { cmCapS.ok = true; $('#cmCapBtn').hidden = true; cmCapWatchAudio(at); };
+  r.onresult = e => {
+    let fin = '', inter = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript; if (e.results[i].isFinal) fin += t + ' '; else inter += t; }
+    if (fin) cmCapS.final = (cmCapS.final + ' ' + fin).slice(-300);
+    const text = (cmCapS.final + ' ' + inter).replace(/\s+/g, ' ').trim().slice(-220);
+    cmCapShow(text.slice(-110));
+    const now = Date.now();
+    if (now - cmCapS.lastSend > 120 || fin) { cmCapS.lastSend = now; try { cm.conn && cm.conn.open && cm.conn.send({cap:{t:text}}); } catch (er) {} }
+  };
+  r.onerror = e => {
+    const c = e.error;
+    if (c === 'not-allowed' || c === 'service-not-allowed') {
+      if (!fromTap && !cmCapS.ok) { $('#cmCapBtn').hidden = false; cmCapSendErr('gesture'); }
+      else { cmCapS.broken = true; cmCapSendErr('denied'); }
+    } else if (c === 'network') cmCapSendErr('network');
+  };
+  r.onend = () => {                // Safari arrête souvent la dictée : on la relance tant qu'on est à l'antenne
+    if (cmCapS.rec === r) cmCapS.rec = null;
+    clearTimeout(cmCapS.restartT);
+    if (cmCapS.want && $('#cmCapBtn').hidden) cmCapS.restartT = setTimeout(() => cmCapStart(false), 300);
+  };
+  try { r.start(); } catch (e) { cmCapS.rec = null; if (!fromTap) { $('#cmCapBtn').hidden = false; cmCapSendErr('gesture'); } }
+}
+// sécurité : si iOS coupe le micro envoyé à la régie en lançant la dictée, on arrête la dictée et on récupère le son
+function cmCapWatchAudio(at){
+  if (!at) return;
+  const check = async () => {
+    if (!cmCapS.rec) return;
+    if (at.readyState === 'ended' || at.muted) {
+      cmCapS.broken = true; try { cmCapS.rec.abort(); } catch (e) {} cmCapS.rec = null; cmCapShow('');
+      cmCapSendErr('audio');
+      try {
+        const st = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}});
+        const nt = st.getAudioTracks()[0]; nt.enabled = $('#cmMic').checked;
+        const pc = cm.call && cm.call.peerConnection, snd = pc && pc.getSenders().find(x => x.track && x.track.kind === 'audio' || (!x.track && x.dtmf !== undefined));
+        if (snd) await snd.replaceTrack(nt);
+        cm.stream = new MediaStream([...cm.stream.getVideoTracks(), nt]); cmMeter();
+      } catch (e) {}
+      return;
+    }
+    setTimeout(check, 700);
+  };
+  setTimeout(check, 900);
+}
+$('#cmCapBtn').addEventListener('click', () => { $('#cmCapBtn').hidden = true; cmCapS.errSent = {}; cmCapStart(true); });
+
 let cmDoneSent = false;
 $('#cmDone').addEventListener('click', () => {
   if (!cm.conn || !cm.conn.open || cmBase !== 'live') return;
@@ -4343,7 +4466,7 @@ $('#cmDone').addEventListener('click', () => {
   try { cm.conn.send({done: cmDoneSent}); } catch (e) {}
   cmRender();
 });
-function cmTally(state){ cmBase = state; if (state === 'live' || state === 'off') cmCueUntil = 0; cmRender(); }
+function cmTally(state){ cmBase = state; if (state === 'live' || state === 'off') cmCueUntil = 0; cmRender(); try { cmCapSync(); } catch (e) {} }
 function cmCue(c){
   cmCueUntil = c ? Date.now() + Math.max(0, +c.seconds || 0)*1000 : 0;
   if (cmCueUntil && !cmCueTimer) cmCueTimer = setInterval(cmRender, 200);
@@ -4441,7 +4564,9 @@ function cmConnect(){
     conn.on('data', d => {
       if (!d) return;
       if (d.net && NET_LEVELS[d.net] && d.net !== cmNetLevel) { cmNetLevel = d.net; cmNetKey = ''; }
+      if ('cap' in d && d.cap !== cmCapS.lang) { cmCapS.lang = d.cap || ''; cmCapS.final = ''; if (cmCapS.rec) { try { cmCapS.rec.abort(); } catch (e) {} cmCapS.rec = null; } }
       if ('tally' in d) cmTally(d.tally ? 'live' : 'ready');
+      cmCapSync();
       if ('cue' in d) cmCue(d.cue);
       if (d.prompt) cmPromptMsg(d.prompt);
     });
@@ -4883,7 +5008,7 @@ $$('[data-k]').forEach(el => {
     if (k === 'cam.mic') { if (v && camStream && !micStream) startCamera(); else if (!v && micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; connectMic(); updateChips(); } }
     if (k === 'audio.monitor' && monitorGain) monitorGain.gain.setTargetAtTime(v ? 1 : 0, AC.currentTime, 0.05);
     if (k === 'camPageUrl') renderQR();
-    if (k === 'netQuality') sendTally();
+    if (k === 'netQuality' || k === 'capOn' || k === 'capLang') { sendTally(); syncQuick(); }
     if (k.startsWith('live.')) liveHint();
   });
 });
@@ -4950,6 +5075,7 @@ function syncQuick(){
   $('#qLower').setAttribute('aria-pressed', lowerOn);
   $('#qIllus').setAttribute('aria-pressed', illusOn);
   $('#qTicker').setAttribute('aria-pressed', !!S.brand.tickerOn);
+  $('#qCap').setAttribute('aria-pressed', !!S.capOn);
   const it = S.rundown[S.active];
   $('#onAir').innerHTML = `Sujet ${S.active+1}/${S.rundown.length} · <b>${esc(it ? it.title : '')}</b>`;
 }
@@ -4962,7 +5088,7 @@ const toggleIllus = () => {
   syncQuick();
 };
 const toggleTicker = () => { S.brand.tickerOn = !S.brand.tickerOn; save(); syncInputs(); syncQuick(); };
-$('#qLower').onclick = toggleLower; $('#qIllus').onclick = toggleIllus; $('#qTicker').onclick = toggleTicker;
+$('#qLower').onclick = toggleLower; $('#qIllus').onclick = toggleIllus; $('#qTicker').onclick = toggleTicker; $('#qCap').onclick = toggleCap;
 $('#qIntro').onclick = startIntro; $('#introBtn').onclick = startIntro;
 $('#qPrev').onclick = () => activate(S.active - 1); $('#qNext').onclick = () => activate(S.active + 1);
 $('#addSujet').onclick = () => { S.rundown.push({title:'Nouveau sujet', sub:'', text:'', img:null}); save(); renderRundown(); refreshPrompter(); syncQuick(); };
@@ -4998,7 +5124,7 @@ document.addEventListener('keydown', e => {
   const dg = /^Digit([1-9])$/.exec(e.code || '');
   if (e.shiftKey && dg && sources[+dg[1] - 1]) { e.preventDefault(); cueSource(sources[+dg[1] - 1]); return; }
   if (/^[1-9]$/.test(k) && sources[+k - 1]) { e.preventDefault(); switchSource(sources[+k - 1].id); return; }
-  const act = {b:toggleLower, i:toggleIllus, t:toggleTicker, g:startIntro, r:toggleRec, p:openPrompter,
+  const act = {b:toggleLower, i:toggleIllus, t:toggleTicker, u:toggleCap, g:startIntro, r:toggleRec, p:openPrompter,
     m:() => { S.key.mask = !S.key.mask; syncInputs(); save(); },
     arrowleft:() => activate(S.active - 1), arrowright:() => activate(S.active + 1),
     ' ':() => prompterAction('play'), escape:() => setPicking(false)}[k];
@@ -5037,7 +5163,7 @@ function loop(now){
   if (!(keyed && S.key.mask && camReady())) {
     lowerV = clamp(lowerV + (lowerOn ? 1 : -1)*dt/.45, 0, 1);
     illusV = clamp(illusV + (illusOn ? 1 : -1)*dt/.4, 0, 1);
-    drawIllus(); drawLower(); drawTicker(now); drawBug(now); drawIntro(now);
+    drawIllus(); drawLower(); drawTicker(now); drawCaption(now); drawBug(now); drawIntro(now);
   }
   // prompteur
   const v = views();
