@@ -1,5 +1,8 @@
 # Historique des versions
 
+## 1.8.0 — décembre 2026
+- **Traduction des sous-titres en français** : la régie détecte la langue des sous-titres et, si c'est de l'anglais (ou une autre langue étrangère), les traduit en français avec le traducteur intégré à Google Chrome (sur l'ordinateur, sans compte). Mention « TRADUIT · EN → FR » au-dessus. Bouton « Préparer la traduction » pour télécharger le traducteur une fois.
+
 ## 1.7.0 — décembre 2026
 - **Sous-titres en direct** : bouton *Sous-titres* (touche U) et réglages dans l'onglet Caméra (8 langues). L'iPad à l'antenne (caméra ou présentatrice) transcrit avec la dictée de Safari ; la régie incruste les sous-titres dans l'image programme (enregistrement, direct, OBS, écrans). Première fois : bouton « Activer les sous-titres » sur l'iPad. Sécurité : si iOS coupe le micro en lançant la dictée, la dictée s'arrête et le son est rétabli.
 

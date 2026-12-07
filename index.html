@@ -407,6 +407,8 @@ body.is-ecr .btn.ecr{background:#1b6fd8;border-color:#1b6fd8;color:#fff;animatio
           <option value="fr-FR">Français</option><option value="en-GB">English</option><option value="de-DE">Deutsch</option>
           <option value="es-ES">Español</option><option value="it-IT">Italiano</option><option value="pt-PT">Português</option><option value="pl-PL">Polski</option><option value="nl-NL">Nederlands</option>
         </select></label>
+        <label class="check"><input type="checkbox" id="capTr" data-k="capTr"> Si la langue détectée est l'anglais (ou une autre langue étrangère), traduire les sous-titres en français</label>
+        <div class="row"><button class="btn sm" id="capPrep" type="button">Préparer la traduction</button><span class="note" id="capTrState"></span></div>
         <p class="note">La dictée de l'iPad (Safari) transcrit ce qui est dit et la régie incruste les sous-titres dans l'image du programme (enregistrement, direct, OBS, écrans). Sur l'iPad : Réglages › Général › Clavier › <b>Dictée activée</b>. La première fois, l'iPad demande l'autorisation : touchez « Activer les sous-titres » puis « Autoriser ». <span id="capState"></span></p>
         <label class="field"><span>Débit des iPad (réseau du collège)</span><select id="netQuality" data-k="netQuality">
           <option value="eco">Économe — Wi-Fi chargé, beaucoup d'iPad (antenne 480p ≈ 0,7 Mb/s)</option>
@@ -2997,7 +2999,7 @@ const DEFAULT = {
   ],
   active:0,
   prompter:{speed:50, size:52, mirror:false},
-  camPageUrl:'', cueSeconds:'10', cueAuto:false, netQuality:'normal', capOn:false, capLang:'fr-FR', affUrl:'https://affichage-sacre-coeur.netlify.app', affKey:'', affScreens:[],
+  camPageUrl:'', cueSeconds:'10', cueAuto:false, netQuality:'normal', capOn:false, capLang:'fr-FR', capTr:true, affUrl:'https://affichage-sacre-coeur.netlify.app', affKey:'', affScreens:[],
   live:{remember:false, dests:{
     fb:{on:false, url:'rtmps://live-api-s.facebook.com:443/rtmp/', key:''},
     ig:{on:false, url:'', key:'', vertical:true},
@@ -3335,10 +3337,58 @@ function drawTicker(now){
   ctx.font = `800 26px ${DISP}`; ctx.fillStyle = '#fff'; ctx.fillText(label, 22, y + h/2 + 1);
 }
 /* ---------- sous-titres en direct (v1.7) : texte dicté par l'iPad à l'antenne, incrusté par la régie ---------- */
-let capText = '', capAt = 0, capFrom = '';
+let capText = '', capAt = 0, capFrom = '', capRaw = '';
+/* traduction en français (v1.8) : détection de langue + traducteur intégré à Chrome (sur l'ordinateur, sans compte) */
+const capTR = {det:null, tr:{}, ready:false, busy:false, again:false, lang:''};
+function capTrState(t, ok){ const el = $('#capTrState'); if (el) { el.textContent = t; el.style.color = ok == null ? '' : ok ? '#7ee2a8' : '#ffb4a8'; } }
+async function capGetTranslator(src, gesture){
+  if (capTR.tr[src]) return capTR.tr[src];
+  if (!('Translator' in self)) return null;
+  const av = await Translator.availability({sourceLanguage: src, targetLanguage: 'fr'});
+  if (av === 'unavailable') { capTrState(`Traduction ${src.toUpperCase()} → FR indisponible dans ce navigateur.`, false); return null; }
+  if (av !== 'available' && !gesture) { capTrState('Cliquez sur « Préparer la traduction » (téléchargement unique du traducteur).', false); return null; }
+  capTrState('Téléchargement du traducteur…');
+  const t = await Translator.create({sourceLanguage: src, targetLanguage: 'fr', monitor(m){ m.addEventListener('downloadprogress', e => capTrState(`Téléchargement du traducteur… ${Math.round((e.loaded || 0) * 100)} %`)); }});
+  capTR.tr[src] = t; capTrState(`Traduction ${src.toUpperCase()} → français prête.`, true);
+  return t;
+}
+async function capPrepare(){
+  if (!('Translator' in self)) { capTrState("Ce navigateur n'a pas de traducteur intégré : ouvrez la régie dans Google Chrome à jour (ordinateur).", false); return; }
+  try {
+    if (!capTR.det && 'LanguageDetector' in self) capTR.det = await LanguageDetector.create();
+    const want = new Set(['en', (S.capLang || 'fr').slice(0, 2)]); want.delete('fr');
+    for (const l of want) await capGetTranslator(l, true);
+    capTR.ready = true;
+  } catch (e) { capTrState('Préparation impossible : ' + (e.message || e), false); }
+}
+async function capDetect(text){
+  const hint = (S.capLang || 'fr-FR').slice(0, 2);
+  if (text.split(' ').length < 4) return hint;
+  try {
+    if (!capTR.det && 'LanguageDetector' in self && (await LanguageDetector.availability()) === 'available') capTR.det = await LanguageDetector.create();
+    if (capTR.det) { const r = (await capTR.det.detect(text))[0]; if (r && r.confidence >= .5) return r.detectedLanguage.slice(0, 2); }
+  } catch (e) {}
+  return hint;
+}
+async function capTranslate(){
+  if (capTR.busy) { capTR.again = true; return; }
+  capTR.busy = true;
+  try {
+    do {
+      capTR.again = false;
+      const raw = capRaw, lang = await capDetect(raw);
+      capTR.lang = lang;
+      let out = raw;
+      if (S.capTr && lang !== 'fr') { const t = await capGetTranslator(lang, false); if (t) out = await t.translate(raw); }
+      if (raw === capRaw || !capTR.again) { capText = out; capAt = performance.now(); }
+    } while (capTR.again);
+  } catch (e) { capText = capRaw; }
+  capTR.busy = false;
+}
 function capReceive(s, c){
   if (!S.capOn || s.id !== progId) return;
-  capText = String(c.t || '').replace(/\s+/g, ' ').trim().slice(-220); capAt = performance.now(); capFrom = s.id;
+  capRaw = String(c.t || '').replace(/\s+/g, ' ').trim().slice(-220); capAt = performance.now(); capFrom = s.id;
+  if (!S.capTr) capText = capRaw; else capTranslate();
   const st = $('#capState'); if (st) { st.textContent = `● Sous-titres reçus de « ${s.label} ».`; st.style.color = '#7ee2a8'; }
 }
 const capErrShown = {};
@@ -3371,6 +3421,10 @@ function drawCaption(now){
   ctx.fillStyle = 'rgba(0,0,0,.72)'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, bw, bh, 10) : ctx.rect(x, y, bw, bh); ctx.fill();
   ctx.fillStyle = '#fff';
   lines.forEach((l, i) => ctx.fillText(l, W/2, y + pad/2 + lh*i + lh/2));
+  if (S.capTr && capTR.lang && capTR.lang !== 'fr' && capText !== capRaw) {   // petite mention « traduit de l'anglais »
+    ctx.font = `700 15px ${UIF}`; ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.textAlign = 'right';
+    ctx.fillText('TRADUIT · ' + capTR.lang.toUpperCase() + ' → FR', x + bw - 10, y - 12);
+  }
   ctx.restore(); ctx.textAlign = 'left';
 }
 const toggleCap = () => { S.capOn = !S.capOn; save(); syncInputs(); syncQuick(); sendTally(); if (!S.capOn) capText = ''; toast(S.capOn ? "Sous-titres en direct activés : l'iPad à l'antenne transcrit." : 'Sous-titres désactivés.'); };
@@ -5088,6 +5142,7 @@ const toggleIllus = () => {
   syncQuick();
 };
 const toggleTicker = () => { S.brand.tickerOn = !S.brand.tickerOn; save(); syncInputs(); syncQuick(); };
+$('#capPrep').onclick = capPrepare;
 $('#qLower').onclick = toggleLower; $('#qIllus').onclick = toggleIllus; $('#qTicker').onclick = toggleTicker; $('#qCap').onclick = toggleCap;
 $('#qIntro').onclick = startIntro; $('#introBtn').onclick = startIntro;
 $('#qPrev').onclick = () => activate(S.active - 1); $('#qNext').onclick = () => activate(S.active + 1);
